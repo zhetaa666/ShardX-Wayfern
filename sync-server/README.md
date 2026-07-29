@@ -29,6 +29,76 @@ The script installs Docker + Compose, creates `.env`, generates a token, builds 
 
 The API image build uses the host network. This keeps Debian and npm package downloads working on VPS providers whose Docker bridge rejects outbound repository traffic; runtime containers remain on the Compose network.
 
+## Move an existing server to a new VPS
+
+The migration script runs from the **old VPS**. It stops the old Compose stack,
+archives `.env`, `data/`, and `minio-data/`, transfers them over SSH, prepares
+the new Ubuntu/Debian VPS, restores the data, and verifies sync protocol 2.
+
+Before starting:
+
+- Stop every ShardX browser profile and wait for any sync to finish.
+- Configure SSH key or agent access from the old VPS to `root` on the new VPS.
+- Ensure the old checkout is current enough to contain the migration scripts.
+- Keep using the existing `.env`; changing `SYNC_TOKEN`, `WORKSPACE_ID`, or
+  MinIO credentials would disconnect clients or make stored objects unreadable.
+
+From the old VPS checkout:
+
+```bash
+cd /opt/ShardX-Wayfern/sync-server
+sudo bash scripts/migrate-to-vps.sh --target root@NEW_VPS_IP
+```
+
+Common options:
+
+```text
+--ssh-port PORT
+--remote-repo-dir /opt/ShardX-Wayfern
+--repo-url https://github.com/zhetaa666/ShardX-Wayfern.git
+--repo-ref main
+--output-dir /root
+--remote-upload-dir /root
+```
+
+Use `bash scripts/migrate-to-vps.sh --help` for the complete command. The
+script does not disable SSH host-key verification, print tokens, delete source
+data, or use `docker compose down -v`. Existing target data is moved into a
+timestamped backup before restore.
+
+On success, the old server remains stopped. Point the existing sync domain to
+the new VPS, or change **Settings → Self-hosted sync → Server URL**, then click
+**Test connection** and **Sync now** from one device while all profiles are
+closed. The new health endpoint must report `sync_protocol: 2`, object storage
+enabled, and a sequence number that is not lower than the old server.
+
+Do not run the old and new servers at the same time. Their SQLite revision and
+lease state would diverge. Keep the old VPS and the generated archive for
+several days before deleting either one. MinIO ports 9000 and 9001 do not need
+to be public when only the API/reverse proxy uses them.
+
+If cutover must be rolled back, first stop the new server, point DNS back, and
+only then start the old server:
+
+```bash
+# New VPS
+cd /opt/ShardX-Wayfern/sync-server
+docker compose stop
+
+# Old VPS
+cd /opt/ShardX-Wayfern/sync-server
+docker compose up -d
+```
+
+The new-VPS restore helper can also be used separately when an archive has
+already been transferred:
+
+```bash
+sudo bash scripts/install-ubuntu.sh --prepare-only
+sudo bash scripts/restore-migration.sh \
+  --archive /root/shardx-sync-migration-YYYYMMDDTHHMMSSZ.tar.gz
+```
+
 ## Manual run
 
 ```bash
