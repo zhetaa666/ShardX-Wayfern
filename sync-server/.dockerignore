@@ -1,0 +1,7 @@
+.env
+data/
+minio-data/
+migration-target-backup-*/
+*.tar.gz
+*.sha256
+node_modules/
